@@ -95,6 +95,7 @@ fun PantallaNuevoTicket(viewModel: TicketViewModel, onCreado: () -> Unit) {
 
         Button(
             onClick = { viewModel.crearTicket(onCreado) },
+            enabled = !estado.guardando,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)

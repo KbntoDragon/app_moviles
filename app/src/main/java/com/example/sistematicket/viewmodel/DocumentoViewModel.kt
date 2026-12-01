@@ -6,9 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sistematicket.archivos.ArchivoManager
 import com.example.sistematicket.archivos.GeneradorPdf
-import com.example.sistematicket.data.Almacen
+import com.example.sistematicket.data.ApiCliente
+import com.example.sistematicket.data.ApiException
 import com.example.sistematicket.data.Catalogo
 import com.example.sistematicket.data.Documento
+import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Ticket
 import com.example.sistematicket.data.TiposArchivo
 import com.example.sistematicket.util.Validaciones
@@ -61,24 +63,39 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     private val _carga = MutableStateFlow(CargaUiState())
     val carga: StateFlow<CargaUiState> = _carga.asStateFlow()
 
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    private suspend fun <T> api(llamada: () -> T): T? =
+        try {
+            withContext(Dispatchers.IO) { llamada() }
+        } catch (e: ApiException) {
+            _error.value = e.message
+            null
+        }
+
+    fun errorMostrado() {
+        _error.value = null
+    }
+
     fun cargarDocumentos() {
-        val usuario = Almacen.usuarioActual ?: return
-        _documentos.value = Almacen.documentos
-            .filter { it.usuarioId == usuario.id }
-            .sortedByDescending { it.fechaCarga }
+        if (Sesion.usuario == null) return
+        viewModelScope.launch {
+            api { ApiCliente.listarDocumentos(null) }?.let { _documentos.value = it }
+        }
     }
 
     fun cargarAdjuntos(ticketId: Long) {
-        _adjuntos.value = Almacen.documentos
-            .filter { it.ticketId == ticketId }
-            .sortedByDescending { it.fechaCarga }
+        viewModelScope.launch {
+            api { ApiCliente.listarDocumentos(ticketId) }?.let { _adjuntos.value = it }
+        }
     }
 
     fun filtrar(filtro: FiltroTipo) {
         _filtro.value = filtro
     }
 
-    fun obtenerDocumento(id: Long): Documento? = Almacen.documentos.find { it.id == id }
+    suspend fun obtenerDocumento(id: Long): Documento? = api { ApiCliente.obtenerDocumento(id) }
 
     fun seleccionarArchivo(uri: Uri) {
         viewModelScope.launch {
@@ -112,107 +129,113 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         val estado = _carga.value
         val uri = estado.uri
         val archivo = estado.archivo
+        if (estado.subiendo) return
+
         val errorArchivo = if (uri == null || archivo == null) Validaciones.archivo(null, 0) else null
         val errorNombre = Validaciones.nombreDocumento(estado.nombre)
         if (uri == null || archivo == null || errorNombre != null) {
             _carga.update { it.copy(errorArchivo = errorArchivo, errorNombre = errorNombre) }
             return
         }
+        if (Sesion.usuario == null) return
 
-        val usuario = Almacen.usuarioActual ?: return
         _carga.update { it.copy(subiendo = true) }
         viewModelScope.launch {
-            val resultado = runCatching {
-                val extension = archivo.nombre.substringAfterLast('.', "")
-                val nombreFinal = estado.nombre.trim() +
-                    if (extension.isNotEmpty()) ".$extension" else ""
-                val copia = withContext(Dispatchers.IO) {
-                    archivos.copiarAlAlmacenamientoInterno(uri, nombreFinal)
-                }
-                Almacen.documentos.add(
-                    Documento(
-                        id = Almacen.nuevoIdDocumento(),
-                        usuarioId = usuario.id,
-                        ticketId = estado.ticketId,
-                        nombre = nombreFinal,
-                        categoria = estado.categoria,
-                        tipoMime = archivo.tipoMime,
-                        ruta = copia.absolutePath,
-                        tamano = copia.length()
-                    )
+            val extension = archivo.nombre.substringAfterLast('.', "")
+            val nombreFinal = estado.nombre.trim() + if (extension.isNotEmpty()) ".$extension" else ""
+
+            val copia = runCatching {
+                withContext(Dispatchers.IO) { archivos.copiarAlAlmacenamientoInterno(uri, nombreFinal) }
+            }.getOrNull()
+            if (copia == null) {
+                _carga.update { it.copy(subiendo = false, errorArchivo = "No se pudo guardar el archivo") }
+                return@launch
+            }
+
+            val creado = api {
+                ApiCliente.crearDocumento(
+                    estado.ticketId, nombreFinal, estado.categoria, archivo.tipoMime,
+                    copia.absolutePath, copia.length()
                 )
             }
-            if (resultado.isSuccess) {
-                _carga.value = CargaUiState()
-                cargarDocumentos()
-                onExito()
-            } else {
-                _carga.update {
-                    it.copy(subiendo = false, errorArchivo = "No se pudo guardar el archivo")
-                }
+            if (creado == null) {
+                withContext(Dispatchers.IO) { archivos.eliminar(copia.absolutePath) }
+                _carga.update { it.copy(subiendo = false) }
+                return@launch
             }
+
+            _carga.value = CargaUiState()
+            cargarDocumentos()
+            onExito()
         }
     }
 
     fun adjuntarATicket(uri: Uri, ticketId: Long, onResultado: (String) -> Unit) {
-        val usuario = Almacen.usuarioActual ?: return
+        if (Sesion.usuario == null) return
         viewModelScope.launch {
-            val mensaje = runCatching {
-                val info = withContext(Dispatchers.IO) { archivos.obtenerInfo(uri) }
-                Validaciones.archivo(info.tipoMime, info.tamano) ?: run {
-                    val copia = withContext(Dispatchers.IO) {
-                        archivos.copiarAlAlmacenamientoInterno(uri, info.nombre)
-                    }
-                    Almacen.documentos.add(
-                        Documento(
-                            id = Almacen.nuevoIdDocumento(),
-                            usuarioId = usuario.id,
-                            ticketId = ticketId,
-                            nombre = info.nombre,
-                            categoria = "Evidencia",
-                            tipoMime = info.tipoMime,
-                            ruta = copia.absolutePath,
-                            tamano = copia.length()
-                        )
-                    )
-                    "Documento adjuntado"
-                }
-            }.getOrDefault("No se pudo adjuntar el archivo")
+            val info = runCatching { withContext(Dispatchers.IO) { archivos.obtenerInfo(uri) } }.getOrNull()
+            if (info == null) {
+                onResultado("No se pudo leer el archivo")
+                return@launch
+            }
+            Validaciones.archivo(info.tipoMime, info.tamano)?.let {
+                onResultado(it)
+                return@launch
+            }
+
+            val copia = runCatching {
+                withContext(Dispatchers.IO) { archivos.copiarAlAlmacenamientoInterno(uri, info.nombre) }
+            }.getOrNull()
+            if (copia == null) {
+                onResultado("No se pudo guardar el archivo")
+                return@launch
+            }
+
+            val creado = api {
+                ApiCliente.crearDocumento(
+                    ticketId, info.nombre, "Evidencia", info.tipoMime, copia.absolutePath, copia.length()
+                )
+            }
+            if (creado == null) {
+                withContext(Dispatchers.IO) { archivos.eliminar(copia.absolutePath) }
+                return@launch
+            }
             cargarAdjuntos(ticketId)
-            onResultado(mensaje)
+            onResultado("Documento adjuntado")
         }
     }
 
     fun exportarTicketPdf(ticket: Ticket, onResultado: (String) -> Unit) {
-        val usuario = Almacen.usuarioActual ?: return
+        val usuario = Sesion.usuario ?: return
         viewModelScope.launch {
-            val mensaje = runCatching {
-                val nombre = "Ticket_${ticket.id}.pdf"
-                val destino = archivos.nuevoArchivo(nombre)
+            val nombre = "Ticket_${ticket.id}.pdf"
+            val destino = withContext(Dispatchers.IO) { archivos.nuevoArchivo(nombre) }
+            val generado = runCatching {
                 withContext(Dispatchers.IO) { GeneradorPdf.generarTicket(ticket, usuario, destino) }
-                Almacen.documentos.add(
-                    Documento(
-                        id = Almacen.nuevoIdDocumento(),
-                        usuarioId = usuario.id,
-                        ticketId = ticket.id,
-                        nombre = nombre,
-                        categoria = "Informe",
-                        tipoMime = TiposArchivo.PDF,
-                        ruta = destino.absolutePath,
-                        tamano = destino.length()
-                    )
+            }.isSuccess
+            if (!generado) {
+                onResultado("No se pudo generar el PDF")
+                return@launch
+            }
+
+            val creado = api {
+                ApiCliente.crearDocumento(
+                    ticket.id, nombre, "Informe", TiposArchivo.PDF, destino.absolutePath, destino.length()
                 )
-                "PDF generado y adjuntado al ticket"
-            }.getOrDefault("No se pudo generar el PDF")
+            }
+            if (creado == null) {
+                withContext(Dispatchers.IO) { archivos.eliminar(destino.absolutePath) }
+                return@launch
+            }
             cargarAdjuntos(ticket.id)
-            onResultado(mensaje)
+            onResultado("PDF generado y adjuntado al ticket")
         }
     }
 
     fun eliminarDocumento(documento: Documento, onExito: () -> Unit) {
         viewModelScope.launch {
+            api { ApiCliente.eliminarDocumento(documento.id) } ?: return@launch
             withContext(Dispatchers.IO) { archivos.eliminar(documento.ruta) }
-            Almacen.documentos.removeAll { it.id == documento.id }
             _documentos.update { lista -> lista.filterNot { it.id == documento.id } }
             _adjuntos.update { lista -> lista.filterNot { it.id == documento.id } }
             onExito()
@@ -224,5 +247,6 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         _adjuntos.value = emptyList()
         _filtro.value = FiltroTipo.TODOS
         _carga.value = CargaUiState()
+        _error.value = null
     }
 }

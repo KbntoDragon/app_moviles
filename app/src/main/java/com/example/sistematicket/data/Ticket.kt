@@ -7,6 +7,6 @@ data class Ticket(
     val descripcion: String,
     val categoria: String,
     val prioridad: String,
-    val estado: String = Catalogo.ABIERTO,
-    val fechaCreacion: Long = System.currentTimeMillis()
+    val estado: String,
+    val fechaCreacion: Long
 )

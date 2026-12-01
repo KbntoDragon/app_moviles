@@ -57,6 +57,8 @@ fun AppNavegacion() {
     val ticketViewModel: TicketViewModel = viewModel()
     val documentoViewModel: DocumentoViewModel = viewModel()
     val usuario by authViewModel.usuario.collectAsStateWithLifecycle()
+    val errorTickets by ticketViewModel.error.collectAsStateWithLifecycle()
+    val errorDocumentos by documentoViewModel.error.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -67,6 +69,19 @@ fun AppNavegacion() {
         }
     }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    LaunchedEffect(errorTickets) {
+        errorTickets?.let {
+            mostrarMensaje(it)
+            ticketViewModel.errorMostrado()
+        }
+    }
+    LaunchedEffect(errorDocumentos) {
+        errorDocumentos?.let {
+            mostrarMensaje(it)
+            documentoViewModel.errorMostrado()
+        }
+    }
 
     val mostrarBarras = rutaActual != null && rutaActual !in Rutas.SIN_BARRAS
     val esPrincipal = rutaActual in Rutas.PRINCIPALES

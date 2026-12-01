@@ -1,21 +1,27 @@
 package com.example.sistematicket.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.example.sistematicket.data.Almacen
-import com.example.sistematicket.data.Seguridad
+import androidx.lifecycle.viewModelScope
+import com.example.sistematicket.data.ApiCliente
+import com.example.sistematicket.data.ApiException
+import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Usuario
 import com.example.sistematicket.util.Validaciones
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class LoginUiState(
     val correo: String = "",
     val contrasena: String = "",
     val errorCorreo: String? = null,
     val errorContrasena: String? = null,
-    val errorGeneral: String? = null
+    val errorGeneral: String? = null,
+    val cargando: Boolean = false
 )
 
 data class RegistroUiState(
@@ -26,12 +32,14 @@ data class RegistroUiState(
     val errorNombre: String? = null,
     val errorCorreo: String? = null,
     val errorContrasena: String? = null,
-    val errorConfirmacion: String? = null
+    val errorConfirmacion: String? = null,
+    val errorGeneral: String? = null,
+    val cargando: Boolean = false
 )
 
 class AuthViewModel : ViewModel() {
 
-    private val _usuario = MutableStateFlow(Almacen.usuarioActual)
+    private val _usuario = MutableStateFlow(Sesion.usuario)
     val usuario: StateFlow<Usuario?> = _usuario.asStateFlow()
 
     private val _login = MutableStateFlow(LoginUiState())
@@ -48,37 +56,36 @@ class AuthViewModel : ViewModel() {
 
     fun iniciarSesion(onExito: () -> Unit) {
         val estado = _login.value
+        if (estado.cargando) return
+
         val errorCorreo = Validaciones.correo(estado.correo)
         val errorContrasena = Validaciones.contrasenaLogin(estado.contrasena)
         if (errorCorreo != null || errorContrasena != null) {
-            _login.update {
-                it.copy(
-                    errorCorreo = errorCorreo,
-                    errorContrasena = errorContrasena
-                )
+            _login.update { it.copy(errorCorreo = errorCorreo, errorContrasena = errorContrasena) }
+            return
+        }
+
+        _login.update { it.copy(cargando = true, errorGeneral = null) }
+        viewModelScope.launch {
+            try {
+                val resultado = withContext(Dispatchers.IO) {
+                    ApiCliente.iniciarSesion(estado.correo.trim().lowercase(), estado.contrasena)
+                }
+                Sesion.token = resultado.token
+                Sesion.usuario = resultado.usuario
+                _usuario.value = resultado.usuario
+                _login.value = LoginUiState()
+                onExito()
+            } catch (e: ApiException) {
+                _login.update { it.copy(cargando = false, errorGeneral = e.message) }
             }
-            return
         }
-
-        val correo = estado.correo.trim().lowercase()
-        val usuario = Almacen.usuarios.find {
-            it.correo == correo && Seguridad.verificarContrasena(estado.contrasena, it.contrasena)
-        }
-        if (usuario == null) {
-            _login.update { it.copy(errorGeneral = "Correo o contraseña incorrectos") }
-            return
-        }
-
-        Almacen.usuarioActual = usuario
-        _usuario.value = usuario
-        _login.value = LoginUiState()
-        onExito()
     }
 
     fun onNombre(valor: String) = _registro.update { it.copy(nombre = valor, errorNombre = null) }
 
     fun onCorreoRegistro(valor: String) =
-        _registro.update { it.copy(correo = valor, errorCorreo = null) }
+        _registro.update { it.copy(correo = valor, errorCorreo = null, errorGeneral = null) }
 
     fun onContrasenaRegistro(valor: String) =
         _registro.update { it.copy(contrasena = valor, errorContrasena = null) }
@@ -88,12 +95,11 @@ class AuthViewModel : ViewModel() {
 
     fun registrar(onExito: () -> Unit) {
         val estado = _registro.value
-        val correo = estado.correo.trim().lowercase()
-        val errorCorreo = Validaciones.correo(estado.correo)
-            ?: if (Almacen.usuarios.any { it.correo == correo }) "Este correo ya está registrado" else null
+        if (estado.cargando) return
+
         val conErrores = estado.copy(
             errorNombre = Validaciones.nombre(estado.nombre),
-            errorCorreo = errorCorreo,
+            errorCorreo = Validaciones.correo(estado.correo),
             errorContrasena = Validaciones.contrasenaNueva(estado.contrasena),
             errorConfirmacion = Validaciones.confirmacion(estado.contrasena, estado.confirmacion)
         )
@@ -106,17 +112,26 @@ class AuthViewModel : ViewModel() {
             return
         }
 
-        Almacen.usuarios.add(
-            Usuario(
-                id = Almacen.nuevoIdUsuario(),
-                nombre = estado.nombre.trim(),
-                correo = correo,
-                contrasena = Seguridad.protegerContrasena(estado.contrasena)
-            )
-        )
-        _registro.value = RegistroUiState()
-        _login.value = LoginUiState(correo = correo)
-        onExito()
+        val correo = estado.correo.trim().lowercase()
+        _registro.update { it.copy(cargando = true, errorGeneral = null) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ApiCliente.registrar(estado.nombre.trim(), correo, estado.contrasena)
+                }
+                _registro.value = RegistroUiState()
+                _login.value = LoginUiState(correo = correo)
+                onExito()
+            } catch (e: ApiException) {
+                _registro.update {
+                    if (e.codigo == 409) {
+                        it.copy(cargando = false, errorCorreo = e.message)
+                    } else {
+                        it.copy(cargando = false, errorGeneral = e.message)
+                    }
+                }
+            }
+        }
     }
 
     fun limpiarRegistro() {
@@ -124,7 +139,7 @@ class AuthViewModel : ViewModel() {
     }
 
     fun cerrarSesion() {
-        Almacen.usuarioActual = null
+        Sesion.cerrar()
         _usuario.value = null
         _login.value = LoginUiState()
     }

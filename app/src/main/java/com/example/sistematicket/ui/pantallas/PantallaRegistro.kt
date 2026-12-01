@@ -127,8 +127,18 @@ fun PantallaRegistro(
 
                 Spacer(Modifier.height(8.dp))
 
+                if (estado.errorGeneral != null) {
+                    Text(
+                        estado.errorGeneral.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 Button(
                     onClick = { viewModel.registrar(onRegistrado) },
+                    enabled = !estado.cargando,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)

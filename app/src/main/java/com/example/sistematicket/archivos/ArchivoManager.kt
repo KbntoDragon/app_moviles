@@ -16,7 +16,7 @@ class ArchivoManager(private val context: Context) {
     data class InfoArchivo(val nombre: String, val tamano: Long, val tipoMime: String)
 
     private val carpeta: File
-        get() = File(context.cacheDir, "documentos").apply { mkdirs() }
+        get() = File(context.filesDir, "documentos").apply { mkdirs() }
 
     fun obtenerInfo(uri: Uri): InfoArchivo {
         var nombre = "documento"

@@ -2,9 +2,12 @@ package com.example.sistematicket.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.sistematicket.data.Almacen
+import com.example.sistematicket.data.ApiCliente
+import com.example.sistematicket.data.ApiException
+import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Ticket
 import com.example.sistematicket.util.Validaciones
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class NuevoTicketUiState(
     val titulo: String = "",
@@ -20,7 +25,8 @@ data class NuevoTicketUiState(
     val prioridad: String = "Media",
     val errorTitulo: String? = null,
     val errorDescripcion: String? = null,
-    val errorCategoria: String? = null
+    val errorCategoria: String? = null,
+    val guardando: Boolean = false
 )
 
 class TicketViewModel : ViewModel() {
@@ -42,11 +48,26 @@ class TicketViewModel : ViewModel() {
     private val _detalle = MutableStateFlow<Ticket?>(null)
     val detalle: StateFlow<Ticket?> = _detalle.asStateFlow()
 
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    private suspend fun <T> api(llamada: () -> T): T? =
+        try {
+            withContext(Dispatchers.IO) { llamada() }
+        } catch (e: ApiException) {
+            _error.value = e.message
+            null
+        }
+
+    fun errorMostrado() {
+        _error.value = null
+    }
+
     fun cargarTickets() {
-        val usuario = Almacen.usuarioActual ?: return
-        _tickets.value = Almacen.tickets
-            .filter { it.usuarioId == usuario.id }
-            .sortedByDescending { it.fechaCreacion }
+        if (Sesion.usuario == null) return
+        viewModelScope.launch {
+            api { ApiCliente.listarTickets() }?.let { _tickets.value = it }
+        }
     }
 
     fun filtrar(estado: String?) {
@@ -65,6 +86,8 @@ class TicketViewModel : ViewModel() {
 
     fun crearTicket(onExito: () -> Unit) {
         val estado = _nuevo.value
+        if (estado.guardando) return
+
         val conErrores = estado.copy(
             errorTitulo = Validaciones.titulo(estado.titulo),
             errorDescripcion = Validaciones.descripcion(estado.descripcion),
@@ -77,41 +100,47 @@ class TicketViewModel : ViewModel() {
             return
         }
 
-        val usuario = Almacen.usuarioActual ?: return
-        Almacen.tickets.add(
-            Ticket(
-                id = Almacen.nuevoIdTicket(),
-                usuarioId = usuario.id,
-                titulo = estado.titulo.trim(),
-                descripcion = estado.descripcion.trim(),
-                categoria = estado.categoria,
-                prioridad = estado.prioridad
-            )
-        )
-        _nuevo.value = NuevoTicketUiState()
-        cargarTickets()
-        onExito()
+        _nuevo.update { it.copy(guardando = true) }
+        viewModelScope.launch {
+            val creado = api {
+                ApiCliente.crearTicket(
+                    estado.titulo.trim(), estado.descripcion.trim(), estado.categoria, estado.prioridad
+                )
+            }
+            if (creado == null) {
+                _nuevo.update { it.copy(guardando = false) }
+                return@launch
+            }
+            _nuevo.value = NuevoTicketUiState()
+            cargarTickets()
+            onExito()
+        }
     }
 
     fun cargarDetalle(id: Long) {
-        _detalle.value = Almacen.tickets.find { it.id == id }
+        _detalle.value = null
+        viewModelScope.launch {
+            _detalle.value = api { ApiCliente.obtenerTicket(id) }
+        }
     }
 
     fun cambiarEstado(estado: String) {
         val ticket = _detalle.value ?: return
-        val actualizado = ticket.copy(estado = estado)
-        val posicion = Almacen.tickets.indexOfFirst { it.id == ticket.id }
-        if (posicion >= 0) Almacen.tickets[posicion] = actualizado
-        _detalle.value = actualizado
-        cargarTickets()
+        viewModelScope.launch {
+            api { ApiCliente.cambiarEstado(ticket.id, estado) }?.let {
+                _detalle.value = it
+                cargarTickets()
+            }
+        }
     }
 
     fun eliminarTicket(onExito: () -> Unit) {
         val ticket = _detalle.value ?: return
-        Almacen.tickets.removeAll { it.id == ticket.id }
-        Almacen.documentos.replaceAll { if (it.ticketId == ticket.id) it.copy(ticketId = null) else it }
-        _tickets.update { lista -> lista.filterNot { it.id == ticket.id } }
-        onExito()
+        viewModelScope.launch {
+            api { ApiCliente.eliminarTicket(ticket.id) } ?: return@launch
+            _tickets.update { lista -> lista.filterNot { it.id == ticket.id } }
+            onExito()
+        }
     }
 
     fun limpiar() {
@@ -119,5 +148,6 @@ class TicketViewModel : ViewModel() {
         _filtroEstado.value = null
         _nuevo.value = NuevoTicketUiState()
         _detalle.value = null
+        _error.value = null
     }
 }

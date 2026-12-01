@@ -110,6 +110,7 @@ fun LoginScreen(
 
                 Button(
                     onClick = { viewModel.iniciarSesion(onLoginExitoso) },
+                    enabled = !estado.cargando,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
