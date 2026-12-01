@@ -2,11 +2,13 @@ package com.example.sistematicket.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.sistematicket.data.ApiCliente
 import com.example.sistematicket.data.ApiException
+import com.example.sistematicket.data.Servidor
+import com.example.sistematicket.data.ServidorRemoto
 import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Ticket
 import com.example.sistematicket.util.Validaciones
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +31,10 @@ data class NuevoTicketUiState(
     val guardando: Boolean = false
 )
 
-class TicketViewModel : ViewModel() {
+class TicketViewModel(
+    private val servidor: Servidor = ServidorRemoto,
+    private val io: CoroutineDispatcher = Dispatchers.IO
+) : ViewModel() {
 
     private val _tickets = MutableStateFlow<List<Ticket>>(emptyList())
     val tickets: StateFlow<List<Ticket>> = _tickets.asStateFlow()
@@ -53,7 +58,7 @@ class TicketViewModel : ViewModel() {
 
     private suspend fun <T> api(llamada: () -> T): T? =
         try {
-            withContext(Dispatchers.IO) { llamada() }
+            withContext(io) { llamada() }
         } catch (e: ApiException) {
             _error.value = e.message
             null
@@ -66,7 +71,7 @@ class TicketViewModel : ViewModel() {
     fun cargarTickets() {
         if (Sesion.usuario == null) return
         viewModelScope.launch {
-            api { ApiCliente.listarTickets() }?.let { _tickets.value = it }
+            api { servidor.listarTickets() }?.let { _tickets.value = it }
         }
     }
 
@@ -103,7 +108,7 @@ class TicketViewModel : ViewModel() {
         _nuevo.update { it.copy(guardando = true) }
         viewModelScope.launch {
             val creado = api {
-                ApiCliente.crearTicket(
+                servidor.crearTicket(
                     estado.titulo.trim(), estado.descripcion.trim(), estado.categoria, estado.prioridad
                 )
             }
@@ -120,14 +125,14 @@ class TicketViewModel : ViewModel() {
     fun cargarDetalle(id: Long) {
         _detalle.value = null
         viewModelScope.launch {
-            _detalle.value = api { ApiCliente.obtenerTicket(id) }
+            _detalle.value = api { servidor.obtenerTicket(id) }
         }
     }
 
     fun cambiarEstado(estado: String) {
         val ticket = _detalle.value ?: return
         viewModelScope.launch {
-            api { ApiCliente.cambiarEstado(ticket.id, estado) }?.let {
+            api { servidor.cambiarEstado(ticket.id, estado) }?.let {
                 _detalle.value = it
                 cargarTickets()
             }
@@ -137,7 +142,7 @@ class TicketViewModel : ViewModel() {
     fun eliminarTicket(onExito: () -> Unit) {
         val ticket = _detalle.value ?: return
         viewModelScope.launch {
-            api { ApiCliente.eliminarTicket(ticket.id) } ?: return@launch
+            api { servidor.eliminarTicket(ticket.id) } ?: return@launch
             _tickets.update { lista -> lista.filterNot { it.id == ticket.id } }
             onExito()
         }
