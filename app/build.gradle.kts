@@ -9,7 +9,7 @@ val propiedadesLocales = Properties().apply {
     val archivo = rootProject.file("local.properties")
     if (archivo.exists()) archivo.inputStream().use { load(it) }
 }
-val urlApi: String = propiedadesLocales.getProperty("api.url", "http://10.0.2.2:3000/api/")
+val urlApi: String = propiedadesLocales.getProperty("api.url", "https://sistema-ticket-api.onrender.com/api/")
 
 android {
     namespace = "com.example.sistematicket"
