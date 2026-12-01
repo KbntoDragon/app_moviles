@@ -154,8 +154,8 @@ public final class ApiCliente {
         try {
             conexion = (HttpURLConnection) URI.create(BuildConfig.API_URL + ruta).toURL().openConnection();
             conexion.setRequestMethod(metodo);
-            conexion.setConnectTimeout(10000);
-            conexion.setReadTimeout(15000);
+            conexion.setConnectTimeout(30000);
+            conexion.setReadTimeout(90000);
             conexion.setRequestProperty("Accept", "application/json");
 
             String token = Sesion.INSTANCE.getToken();
