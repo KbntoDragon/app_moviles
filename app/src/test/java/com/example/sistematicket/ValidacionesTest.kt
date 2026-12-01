@@ -10,16 +10,18 @@ import org.junit.Test
 class ValidacionesTest {
 
     @Test
-    fun correo_valido_institucional() {
+    fun correo_valido_cualquier_dominio() {
         assertNull(Validaciones.correo("ana.perez@duoc.cl"))
         assertNull(Validaciones.correo("  Ana.Perez@DUOC.cl  "))
+        assertNull(Validaciones.correo("ana@gmail.com"))
+        assertNull(Validaciones.correo("ana@empresa.com.ar"))
     }
 
     @Test
     fun correo_invalido() {
         assertEquals("Ingresa tu correo", Validaciones.correo(""))
         assertEquals("El formato del correo no es válido", Validaciones.correo("ana@"))
-        assertEquals("Debe terminar en @duoc.cl", Validaciones.correo("ana@gmail.com"))
+        assertEquals("El formato del correo no es válido", Validaciones.correo("ana@gmail"))
     }
 
     @Test

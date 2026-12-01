@@ -4,7 +4,6 @@ import com.example.sistematicket.data.TiposArchivo
 
 object Validaciones {
 
-    const val DOMINIO_CORREO = "@duoc.cl"
     const val MAX_TITULO = 60
     const val MAX_DESCRIPCION = 500
     const val MAX_NOMBRE_DOCUMENTO = 60
@@ -24,7 +23,6 @@ object Validaciones {
         return when {
             correo.isEmpty() -> "Ingresa tu correo"
             !FORMATO_CORREO.matches(correo) -> "El formato del correo no es válido"
-            !correo.endsWith(DOMINIO_CORREO) -> "Debe terminar en $DOMINIO_CORREO"
             else -> null
         }
     }

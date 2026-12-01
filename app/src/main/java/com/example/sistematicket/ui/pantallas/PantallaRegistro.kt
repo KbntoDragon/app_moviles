@@ -93,7 +93,7 @@ fun PantallaRegistro(
                 CampoTexto(
                     valor = estado.correo,
                     onCambio = viewModel::onCorreoRegistro,
-                    etiqueta = "Correo institucional",
+                    etiqueta = "Correo",
                     icono = Icons.Filled.Email,
                     error = estado.errorCorreo,
                     tipoTeclado = KeyboardType.Email

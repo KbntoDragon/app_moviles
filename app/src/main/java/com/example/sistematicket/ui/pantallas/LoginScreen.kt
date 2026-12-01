@@ -46,7 +46,7 @@ fun LoginScreen(
         Spacer(Modifier.height(12.dp))
         Text("Bienvenido", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Inicia sesión con tu correo institucional",
+            "Inicia sesión con tu correo",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
