@@ -23,7 +23,7 @@ public final class ApiCliente {
         public final String token;
         public final Usuario usuario;
 
-        ResultadoLogin(String token, Usuario usuario) {
+        public ResultadoLogin(String token, Usuario usuario) {
             this.token = token;
             this.usuario = usuario;
         }

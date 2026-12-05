@@ -2,11 +2,13 @@ package com.example.sistematicket.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.sistematicket.data.ApiCliente
 import com.example.sistematicket.data.ApiException
+import com.example.sistematicket.data.Servidor
+import com.example.sistematicket.data.ServidorRemoto
 import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Usuario
 import com.example.sistematicket.util.Validaciones
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +39,10 @@ data class RegistroUiState(
     val cargando: Boolean = false
 )
 
-class AuthViewModel : ViewModel() {
+class AuthViewModel(
+    private val servidor: Servidor = ServidorRemoto,
+    private val io: CoroutineDispatcher = Dispatchers.IO
+) : ViewModel() {
 
     private val _usuario = MutableStateFlow(Sesion.usuario)
     val usuario: StateFlow<Usuario?> = _usuario.asStateFlow()
@@ -68,8 +73,8 @@ class AuthViewModel : ViewModel() {
         _login.update { it.copy(cargando = true, errorGeneral = null) }
         viewModelScope.launch {
             try {
-                val resultado = withContext(Dispatchers.IO) {
-                    ApiCliente.iniciarSesion(estado.correo.trim().lowercase(), estado.contrasena)
+                val resultado = withContext(io) {
+                    servidor.iniciarSesion(estado.correo.trim().lowercase(), estado.contrasena)
                 }
                 Sesion.token = resultado.token
                 Sesion.usuario = resultado.usuario
@@ -116,8 +121,8 @@ class AuthViewModel : ViewModel() {
         _registro.update { it.copy(cargando = true, errorGeneral = null) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    ApiCliente.registrar(estado.nombre.trim(), correo, estado.contrasena)
+                withContext(io) {
+                    servidor.registrar(estado.nombre.trim(), correo, estado.contrasena)
                 }
                 _registro.value = RegistroUiState()
                 _login.value = LoginUiState(correo = correo)
