@@ -42,7 +42,7 @@ class DocumentoViewModelTest {
 
     @Before
     fun preparar() {
-        Sesion.usuario = usuarioDePrueba
+        Sesion.abrir("token-de-prueba", usuarioDePrueba)
         archivos = ArchivosFalsos(carpeta.root)
         viewModel = DocumentoViewModel(mock(Application::class.java), archivos, servidor, reglaMain.dispatcher)
     }
@@ -234,6 +234,18 @@ class DocumentoViewModelTest {
         assertEquals("Documento no encontrado", viewModel.error.value)
         assertEquals(1, viewModel.documentos.value.size)
         assertTrue(archivo.exists())
+    }
+
+    @Test
+    fun si_la_sesion_expiro_se_cierra_la_sesion() = runTest {
+        servidor.falla = ApiException("La sesión expiró, vuelve a iniciar sesión", 401)
+
+        viewModel.cargarDocumentos()
+        advanceUntilIdle()
+
+        assertNull(Sesion.usuario)
+        assertNull(Sesion.token)
+        assertEquals("La sesión expiró, vuelve a iniciar sesión", viewModel.error.value)
     }
 
     // ---------- Adjuntar a un ticket ----------

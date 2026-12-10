@@ -72,14 +72,16 @@ public final class ApiCliente {
         }
     }
 
-    public static Ticket crearTicket(String titulo, String descripcion, String categoria,
-                                     String prioridad) throws ApiException {
+    public static Ticket crearTicket(String idCliente, String titulo, String descripcion, String categoria,
+                                     String prioridad, long fechaCreacion) throws ApiException {
         try {
             JSONObject cuerpo = new JSONObject()
+                    .put("idCliente", idCliente)
                     .put("titulo", titulo)
                     .put("descripcion", descripcion)
                     .put("categoria", categoria)
-                    .put("prioridad", prioridad);
+                    .put("prioridad", prioridad)
+                    .put("fechaCreacion", fechaCreacion);
             return leerTicket(new JSONObject(pedir("POST", "tickets", cuerpo)));
         } catch (JSONException e) {
             throw respuestaInvalida();
@@ -220,7 +222,8 @@ public final class ApiCliente {
                 o.getString("categoria"),
                 o.getString("prioridad"),
                 o.getString("estado"),
-                o.getLong("fechaCreacion"));
+                o.getLong("fechaCreacion"),
+                o.isNull("idCliente") ? null : o.getString("idCliente"));
     }
 
     private static Documento leerDocumento(JSONObject o) throws JSONException {

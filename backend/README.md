@@ -53,7 +53,7 @@ Debe aparecer `API lista en http://localhost:3000`.
 | POST | `/api/auth/registro` | Crea un usuario (la contraseña se guarda cifrada con bcrypt) |
 | POST | `/api/auth/login` | Inicia sesión y devuelve un token JWT |
 | GET | `/api/tickets` | Tickets del usuario |
-| POST | `/api/tickets` | Crea un ticket |
+| POST | `/api/tickets` | Crea un ticket. Si llega un `idCliente` repetido (la app lo reenvió tras perder la conexión), devuelve el ticket existente en vez de duplicarlo |
 | GET | `/api/tickets/:id` | Detalle de un ticket |
 | PUT | `/api/tickets/:id/estado` | Cambia el estado |
 | DELETE | `/api/tickets/:id` | Elimina un ticket (sus documentos se conservan) |

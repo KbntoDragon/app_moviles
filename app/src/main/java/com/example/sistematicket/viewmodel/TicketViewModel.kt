@@ -1,12 +1,16 @@
 package com.example.sistematicket.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sistematicket.data.ApiException
+import com.example.sistematicket.data.ColaTickets
 import com.example.sistematicket.data.Servidor
 import com.example.sistematicket.data.ServidorRemoto
 import com.example.sistematicket.data.Sesion
 import com.example.sistematicket.data.Ticket
+import com.example.sistematicket.data.TicketPendiente
+import com.example.sistematicket.sync.TrabajoSincronizacion
 import com.example.sistematicket.util.Validaciones
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.UUID
 
 data class NuevoTicketUiState(
     val titulo: String = "",
@@ -31,10 +37,13 @@ data class NuevoTicketUiState(
     val guardando: Boolean = false
 )
 
-class TicketViewModel(
+class TicketViewModel @JvmOverloads constructor(
+    application: Application,
     private val servidor: Servidor = ServidorRemoto,
+    private val cola: ColaTickets = ColaTickets.obtener(application),
+    private val programarEnvio: () -> Unit = { TrabajoSincronizacion.programar(application) },
     private val io: CoroutineDispatcher = Dispatchers.IO
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
     private val _tickets = MutableStateFlow<List<Ticket>>(emptyList())
     val tickets: StateFlow<List<Ticket>> = _tickets.asStateFlow()
@@ -47,6 +56,16 @@ class TicketViewModel(
             if (filtro == null) lista else lista.filter { it.estado == filtro }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * Tickets del usuario conectado guardados en el teléfono que aún no llegan al servidor.
+     * Si la lista del servidor ya trae alguno (se envió pero se cortó la respuesta), no se muestra dos veces.
+     */
+    val pendientes: StateFlow<List<TicketPendiente>> =
+        combine(cola.tickets, Sesion.usuarioActual, _tickets) { enCola, usuario, delServidor ->
+            val yaEnviados = delServidor.mapNotNullTo(HashSet()) { it.idCliente }
+            enCola.filter { it.usuarioId == usuario?.id && it.idCliente !in yaEnviados }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _nuevo = MutableStateFlow(NuevoTicketUiState())
     val nuevo: StateFlow<NuevoTicketUiState> = _nuevo.asStateFlow()
 
@@ -56,10 +75,24 @@ class TicketViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    init {
+        // Cuando el envío automático saca un ticket de la cola, ya está en el servidor: se recarga la lista.
+        viewModelScope.launch {
+            var anteriores = emptySet<String>()
+            cola.tickets.collect { lista ->
+                val actuales = lista.mapTo(HashSet()) { it.idCliente }
+                if (!actuales.containsAll(anteriores)) recargarLista()
+                anteriores = actuales
+            }
+        }
+    }
+
     private suspend fun <T> api(llamada: () -> T): T? =
         try {
             withContext(io) { llamada() }
         } catch (e: ApiException) {
+            // Token vencido: se cierra la sesión y la app vuelve al login.
+            if (e.codigo == 401) Sesion.cerrar()
             _error.value = e.message
             null
         }
@@ -69,6 +102,13 @@ class TicketViewModel(
     }
 
     fun cargarTickets() {
+        val usuario = Sesion.usuario ?: return
+        // Al abrir la lista (o volver a la app) se reintenta el envío de lo que haya quedado pendiente.
+        if (cola.porEnviar(usuario.id).isNotEmpty()) programarEnvio()
+        recargarLista()
+    }
+
+    private fun recargarLista() {
         if (Sesion.usuario == null) return
         viewModelScope.launch {
             api { servidor.listarTickets() }?.let { _tickets.value = it }
@@ -89,6 +129,10 @@ class TicketViewModel(
 
     fun onPrioridad(valor: String) = _nuevo.update { it.copy(prioridad = valor) }
 
+    /**
+     * El ticket se guarda primero en el teléfono y después se envía en segundo plano.
+     * Así no se pierde aunque no haya internet o la conexión se corte a mitad del envío.
+     */
     fun crearTicket(onExito: () -> Unit) {
         val estado = _nuevo.value
         if (estado.guardando) return
@@ -104,21 +148,41 @@ class TicketViewModel(
             _nuevo.value = conErrores
             return
         }
+        val usuario = Sesion.usuario ?: return
+
+        val ticket = TicketPendiente(
+            idCliente = UUID.randomUUID().toString(),
+            usuarioId = usuario.id,
+            titulo = estado.titulo.trim(),
+            descripcion = estado.descripcion.trim(),
+            categoria = estado.categoria,
+            prioridad = estado.prioridad,
+            fechaCreacion = System.currentTimeMillis()
+        )
 
         _nuevo.update { it.copy(guardando = true) }
         viewModelScope.launch {
-            val creado = api {
-                servidor.crearTicket(
-                    estado.titulo.trim(), estado.descripcion.trim(), estado.categoria, estado.prioridad
-                )
-            }
-            if (creado == null) {
+            try {
+                withContext(io) { cola.agregar(ticket) }
+            } catch (e: IOException) {
                 _nuevo.update { it.copy(guardando = false) }
+                _error.value = "No se pudo guardar el ticket en el teléfono"
                 return@launch
             }
+            programarEnvio()
             _nuevo.value = NuevoTicketUiState()
-            cargarTickets()
             onExito()
+        }
+    }
+
+    /** Quita de la cola un ticket que el servidor rechazó. */
+    fun descartarPendiente(idCliente: String) {
+        viewModelScope.launch {
+            try {
+                withContext(io) { cola.quitar(idCliente) }
+            } catch (e: IOException) {
+                _error.value = "No se pudo descartar el ticket"
+            }
         }
     }
 
@@ -134,7 +198,7 @@ class TicketViewModel(
         viewModelScope.launch {
             api { servidor.cambiarEstado(ticket.id, estado) }?.let {
                 _detalle.value = it
-                cargarTickets()
+                recargarLista()
             }
         }
     }

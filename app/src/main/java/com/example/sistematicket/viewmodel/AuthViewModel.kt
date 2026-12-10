@@ -44,8 +44,8 @@ class AuthViewModel(
     private val io: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
-    private val _usuario = MutableStateFlow(Sesion.usuario)
-    val usuario: StateFlow<Usuario?> = _usuario.asStateFlow()
+    /** Usuario conectado. Se vuelve null al cerrar sesión o si el servidor dice que la sesión expiró. */
+    val usuario: StateFlow<Usuario?> = Sesion.usuarioActual
 
     private val _login = MutableStateFlow(LoginUiState())
     val login: StateFlow<LoginUiState> = _login.asStateFlow()
@@ -76,9 +76,7 @@ class AuthViewModel(
                 val resultado = withContext(io) {
                     servidor.iniciarSesion(estado.correo.trim().lowercase(), estado.contrasena)
                 }
-                Sesion.token = resultado.token
-                Sesion.usuario = resultado.usuario
-                _usuario.value = resultado.usuario
+                Sesion.abrir(resultado.token, resultado.usuario)
                 _login.value = LoginUiState()
                 onExito()
             } catch (e: ApiException) {
@@ -145,7 +143,6 @@ class AuthViewModel(
 
     fun cerrarSesion() {
         Sesion.cerrar()
-        _usuario.value = null
         _login.value = LoginUiState()
     }
 }

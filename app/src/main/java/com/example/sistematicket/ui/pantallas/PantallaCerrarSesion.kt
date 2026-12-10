@@ -48,6 +48,7 @@ fun PantallaCerrarSesion(
 ) {
     val tickets by ticketViewModel.tickets.collectAsStateWithLifecycle()
     val documentos by documentoViewModel.documentos.collectAsStateWithLifecycle()
+    val pendientes by ticketViewModel.pendientes.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         ticketViewModel.cargarTickets()
@@ -106,6 +107,16 @@ fun PantallaCerrarSesion(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (pendientes.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Tienes ${pendientes.size} ticket(s) sin enviar. Quedan guardados en este teléfono " +
+                    "y se enviarán la próxima vez que inicies sesión.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+        }
         Spacer(Modifier.height(28.dp))
 
         Column(Modifier.fillMaxWidth()) {

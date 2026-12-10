@@ -204,7 +204,7 @@ fun AppNavegacion() {
                         viewModel = ticketViewModel,
                         onCreado = {
                             navController.popBackStack()
-                            mostrarMensaje("Ticket creado correctamente")
+                            mostrarMensaje("Ticket guardado. Se enviará al servidor automáticamente")
                         }
                     )
                 }

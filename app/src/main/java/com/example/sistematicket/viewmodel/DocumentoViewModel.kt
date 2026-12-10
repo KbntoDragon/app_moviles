@@ -76,6 +76,8 @@ class DocumentoViewModel @JvmOverloads constructor(
         try {
             withContext(io) { llamada() }
         } catch (e: ApiException) {
+            // Token vencido: se cierra la sesión y la app vuelve al login.
+            if (e.codigo == 401) Sesion.cerrar()
             _error.value = e.message
             null
         }

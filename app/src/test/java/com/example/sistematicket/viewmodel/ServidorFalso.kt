@@ -6,10 +6,18 @@ import com.example.sistematicket.data.Catalogo
 import com.example.sistematicket.data.Documento
 import com.example.sistematicket.data.Servidor
 import com.example.sistematicket.data.Ticket
+import com.example.sistematicket.data.TicketPendiente
 import com.example.sistematicket.data.TiposArchivo
 import com.example.sistematicket.data.Usuario
 
 val usuarioDePrueba = Usuario(1, "Ana Pérez", "ana@duoc.cl")
+
+fun pendienteDePrueba(
+    titulo: String = "No funciona el wifi",
+    usuarioId: Long = usuarioDePrueba.id,
+    idCliente: String = "id-$titulo",
+    error: String? = null
+) = TicketPendiente(idCliente, usuarioId, titulo, "El wifi del laboratorio no conecta", "Red / Internet", "Alta", 1_000, error)
 
 fun ticketDePrueba(id: Long, estado: String = Catalogo.ABIERTO) = Ticket(
     id = id,
@@ -39,6 +47,9 @@ class ServidorFalso : Servidor {
     val llamadas = mutableListOf<String>()
     var falla: ApiException? = null
 
+    /** Errores solo para ciertos tickets, según su título (por ejemplo, uno que el servidor rechaza). */
+    val fallasPorTitulo = mutableMapOf<String, ApiException>()
+
     val tickets = mutableListOf<Ticket>()
     val documentos = mutableListOf<Documento>()
     private var siguienteId = 100L
@@ -57,11 +68,15 @@ class ServidorFalso : Servidor {
 
     override fun listarTickets() = responder("listarTickets") { tickets.toList() }
 
-    override fun crearTicket(titulo: String, descripcion: String, categoria: String, prioridad: String) =
-        responder("crearTicket $titulo") {
-            Ticket(siguienteId++, usuarioDePrueba.id, titulo, descripcion, categoria, prioridad, Catalogo.ABIERTO, 0)
-                .also { tickets.add(0, it) }
-        }
+    // Igual que el backend real: si el idCliente ya llegó antes, devuelve ese ticket en vez de duplicarlo.
+    override fun crearTicket(ticket: TicketPendiente) = responder("crearTicket ${ticket.titulo}") {
+        fallasPorTitulo[ticket.titulo]?.let { throw it }
+        tickets.firstOrNull { it.idCliente == ticket.idCliente }
+            ?: Ticket(
+                siguienteId++, ticket.usuarioId, ticket.titulo, ticket.descripcion, ticket.categoria,
+                ticket.prioridad, Catalogo.ABIERTO, ticket.fechaCreacion, ticket.idCliente
+            ).also { tickets.add(0, it) }
+    }
 
     override fun obtenerTicket(id: Long) = responder("obtenerTicket $id") { tickets.first { it.id == id } }
 

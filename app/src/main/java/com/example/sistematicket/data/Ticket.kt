@@ -8,5 +8,7 @@ data class Ticket(
     val categoria: String,
     val prioridad: String,
     val estado: String,
-    val fechaCreacion: Long
+    val fechaCreacion: Long,
+    /** Identificador que generó el teléfono al crearlo (null en tickets antiguos). */
+    val idCliente: String? = null
 )

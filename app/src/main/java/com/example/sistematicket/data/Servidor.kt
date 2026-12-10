@@ -9,7 +9,7 @@ interface Servidor {
     fun iniciarSesion(correo: String, contrasena: String): ApiCliente.ResultadoLogin
 
     fun listarTickets(): List<Ticket>
-    fun crearTicket(titulo: String, descripcion: String, categoria: String, prioridad: String): Ticket
+    fun crearTicket(ticket: TicketPendiente): Ticket
     fun obtenerTicket(id: Long): Ticket
     fun cambiarEstado(id: Long, estado: String): Ticket
     fun eliminarTicket(id: Long)
@@ -31,8 +31,11 @@ object ServidorRemoto : Servidor {
 
     override fun listarTickets(): List<Ticket> = ApiCliente.listarTickets()
 
-    override fun crearTicket(titulo: String, descripcion: String, categoria: String, prioridad: String): Ticket =
-        ApiCliente.crearTicket(titulo, descripcion, categoria, prioridad)
+    override fun crearTicket(ticket: TicketPendiente): Ticket =
+        ApiCliente.crearTicket(
+            ticket.idCliente, ticket.titulo, ticket.descripcion, ticket.categoria,
+            ticket.prioridad, ticket.fechaCreacion
+        )
 
     override fun obtenerTicket(id: Long): Ticket = ApiCliente.obtenerTicket(id)
 

@@ -28,3 +28,7 @@ CREATE TABLE IF NOT EXISTS documentos (
     tamano BIGINT NOT NULL,
     fecha_carga BIGINT NOT NULL
 );
+
+-- Tickets creados sin conexión: el teléfono genera id_cliente para que reenviar el mismo ticket no lo duplique.
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS id_cliente TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS tickets_usuario_id_cliente ON tickets (usuario_id, id_cliente);
