@@ -11,14 +11,21 @@ import com.example.sistematicket.data.TiposArchivo
 import java.io.File
 import java.io.IOException
 
-class ArchivoManager(private val context: Context) {
+interface AlmacenArchivos {
+    fun obtenerInfo(uri: Uri): ArchivoManager.InfoArchivo
+    fun copiarAlAlmacenamientoInterno(uri: Uri, nombre: String): File
+    fun nuevoArchivo(nombre: String): File
+    fun eliminar(ruta: String): Boolean
+}
+
+class ArchivoManager(private val context: Context) : AlmacenArchivos {
 
     data class InfoArchivo(val nombre: String, val tamano: Long, val tipoMime: String)
 
     private val carpeta: File
         get() = File(context.filesDir, "documentos").apply { mkdirs() }
 
-    fun obtenerInfo(uri: Uri): InfoArchivo {
+    override fun obtenerInfo(uri: Uri): InfoArchivo {
         var nombre = "documento"
         var tamano = 0L
         context.contentResolver.query(
@@ -33,7 +40,7 @@ class ArchivoManager(private val context: Context) {
         return InfoArchivo(nombre, tamano, tipo)
     }
 
-    fun copiarAlAlmacenamientoInterno(uri: Uri, nombre: String): File {
+    override fun copiarAlAlmacenamientoInterno(uri: Uri, nombre: String): File {
         val destino = nuevoArchivo(nombre)
         context.contentResolver.openInputStream(uri)?.use { entrada ->
             destino.outputStream().use { salida -> entrada.copyTo(salida) }
@@ -41,13 +48,13 @@ class ArchivoManager(private val context: Context) {
         return destino
     }
 
-    fun nuevoArchivo(nombre: String): File {
+    override fun nuevoArchivo(nombre: String): File {
         val nombreSeguro = nombre.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val subcarpeta = File(carpeta, System.currentTimeMillis().toString()).apply { mkdirs() }
         return File(subcarpeta, nombreSeguro)
     }
 
-    fun eliminar(ruta: String): Boolean {
+    override fun eliminar(ruta: String): Boolean {
         val archivo = File(ruta)
         val eliminado = archivo.delete()
         archivo.parentFile?.takeIf { it != carpeta && it.list().isNullOrEmpty() }?.delete()
